@@ -1,6 +1,6 @@
 {
   "name": "stundenkontrolle",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Compara documentos (PDF, Excel, capturas) y muestra las diferencias. Todo se procesa en local.",
   "type": "module",
   "private": true,
