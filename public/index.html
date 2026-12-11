@@ -67,6 +67,19 @@
   .preview td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 3px 7px; white-space: nowrap; }
   .preview td.n { color: var(--muted); background: var(--bg); position: sticky; left: 0; }
 
+  #multi { display: none; margin-top: 20px; }
+  #multi.show { display: block; }
+  #multi h3 { margin: 0 0 8px; font-size: 15px; }
+  .lista { display: none; margin-top: 10px; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .lista.show { display: flex; }
+  .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; font-size: 13px; max-width: 100%; }
+  .chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .chip button { background: none; border: 0; color: var(--text); font: inherit; font-size: 13px; padding: 4px 10px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+  .chip button.x { color: var(--muted); padding: 4px 9px 4px 2px; }
+  .chip button:hover { color: var(--accent); }
+  table.res tr.fila-on td { background: var(--bg); }
+  table.res button.abrir { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-align: left; }
+  table.res button.abrir:hover { color: var(--accent); }
   #result { display: none; margin-top: 20px; }
   #result.show { display: block; }
   .banner { border-radius: 16px; padding: 14px 18px; font-size: 18px; font-weight: 650; margin-bottom: 14px; }
@@ -140,7 +153,7 @@
     @page { size: A4 portrait; margin: 14mm; }
     :root { --bg: #fff; --panel: #fff; --text: #000; --muted: #444; --line: #999; --a-bg: #fff; --a: #000; --sombra: none; }
     body { background: #fff; color: #000; }
-    header, .docs, #result, .rap-t, .rap-p, #rapport .options, #rapInfo, .hoja .ref { display: none !important; }
+    header, .docs, #multi, #result, .rap-t, .rap-p, #rapport .options, #rapInfo, .hoja .ref { display: none !important; }
     main { padding: 0; max-width: none; }
     #rapport { border: 0; margin: 0; padding: 0; }
     .hoja { border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; break-after: page; }
@@ -160,6 +173,12 @@
   <section class="docs" aria-label="Dokumente">
     <div class="doc" data-id="A"></div>
     <div class="doc" data-id="B"></div>
+  </section>
+
+  <section id="multi" aria-live="polite">
+    <h3 id="multiT"></h3>
+    <div class="tablewrap"><table class="res" id="multiTabla"></table></div>
+    <div class="src" id="multiSrc"></div>
   </section>
 
   <section id="result" aria-live="polite">
@@ -233,12 +252,16 @@
   };
 
   const docs = { A: null, B: null };
+  // Varias facturas: docs.A es siempre la que se muestra en detalle.
+  const facturas = [];
+  let idxA = 0;
+  let turnoMulti = 0;
   const ui = {};
   let activo = 'A';
   let turno = 0;
 
   const NOMBRES = { A: 'Rechnung / Rapport Subunternehmer', B: 'Excel-Liste' };
-  const PISTAS = { A: 'PDF oder Bild. Screenshot einfügen mit Ctrl+V.', B: 'Excel oder CSV.' };
+  const PISTAS = { A: 'PDF oder Bild, auch mehrere Rechnungen auf einmal. Screenshot einfügen mit Ctrl+V.', B: 'Excel oder CSV.' };
   const TIPOS = { pdf: 'PDF', hoja: 'Tabelle', imagen: 'Bild' };
 
   // ---------- Dokumente ----------
@@ -253,7 +276,13 @@
     ui[id] = { caja, drop, input };
 
     drop.addEventListener('click', () => { setActivo(id); input.click(); });
-    input.addEventListener('change', () => { if (input.files[0]) cargar(id, input.files[0]); input.value = ''; });
+    if (id === 'A') input.multiple = true;
+    input.addEventListener('change', () => {
+      const fs = [...input.files];
+      input.value = '';
+      if (!fs.length) return;
+      if (id === 'A') cargarFacturas(fs); else cargar(id, fs[0]);
+    });
     caja.addEventListener('pointerdown', () => setActivo(id));
     caja.addEventListener('focusin', () => setActivo(id));
     for (const ev of ['dragenter', 'dragover']) {
@@ -263,8 +292,10 @@
       caja.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); });
     }
     caja.addEventListener('drop', (e) => {
-      const f = e.dataTransfer?.files?.[0];
-      if (f) { setActivo(id); cargar(id, f); }
+      const fs = [...(e.dataTransfer?.files || [])];
+      if (!fs.length) return;
+      setActivo(id);
+      if (id === 'A') cargarFacturas(fs); else cargar(id, fs[0]);
     });
     $('.remove', caja).addEventListener('click', () => quitar(id));
     $('.toggle', caja).addEventListener('click', (e) => {
@@ -274,6 +305,188 @@
       e.currentTarget.textContent = prev.hidden ? 'Gelesene Daten anzeigen' : 'Gelesene Daten ausblenden';
     });
   }
+  const lista = el('div', 'lista');
+  ui.A.caja.insertBefore(lista, $('.errbox', ui.A.caja));
+
+  function pintarLista() {
+    lista.replaceChildren();
+    lista.classList.toggle('show', facturas.length > 0);
+    if (!facturas.length) return;
+    if (facturas.length > 1) {
+      facturas.forEach((f, i) => {
+        const chip = el('span', 'chip' + (i === idxA ? ' on' : ''));
+        const b = el('button', null, f.nombre);
+        b.type = 'button';
+        b.title = f.nombre;
+        b.addEventListener('click', () => activar(i));
+        const x = el('button', 'x', '×');
+        x.type = 'button';
+        x.setAttribute('aria-label', f.nombre + ' entfernen');
+        x.addEventListener('click', () => { idxA = i; quitar('A'); });
+        chip.append(b, x);
+        lista.appendChild(chip);
+      });
+    }
+    const mas = el('button', 'link', '+ Weitere Rechnung');
+    mas.type = 'button';
+    mas.addEventListener('click', () => ui.A.input.click());
+    lista.appendChild(mas);
+  }
+
+  function activar(i) {
+    if (!facturas[i]) return;
+    idxA = i;
+    docs.A = facturas[i];
+    reiniciarOpciones('A');
+    turno++;
+    pintarDoc('A');
+    pintarLista();
+    pintarResumen();
+    if (docs.B) comprobar(); else $('#result').classList.remove('show');
+  }
+
+  // Lee uno o varios archivos como facturas y los añade a la lista.
+  async function cargarFacturas(archivos) {
+    const errores = [];
+    for (const a of archivos) {
+      await cargar('A', a);
+      if (docs.A) {
+        facturas.push(docs.A);
+        idxA = facturas.length - 1;
+      } else {
+        errores.push($('.errbox', ui.A.caja).textContent);
+      }
+      pintarLista();
+    }
+    if (!docs.A && facturas.length) {
+      docs.A = facturas[idxA];
+      pintarDoc('A');
+      if (docs.B) comprobar();
+    }
+    $('.errbox', ui.A.caja).replaceChildren(...errores.filter(Boolean).map((t) => el('div', 'err', t)));
+    pintarLista();
+    resumenFacturas();
+  }
+
+  async function pedirHoras(doc, opciones) {
+    const r = await fetch('/api/comparar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filasA: doc.filas, xsA: doc.xs, tipoA: doc.tipo,
+        filasB: docs.B.matriz ? [] : docs.B.filas, xsB: docs.B.matriz ? [] : docs.B.xs, tipoB: docs.B.tipo,
+        matrizB: docs.B.matriz || null,
+        opciones,
+      }),
+    });
+    const datos = await r.json().catch(() => ({ error: 'Unerwartete Antwort vom Server.' }));
+    if (!r.ok) throw new Error(datos.error || 'Fehler bei der Kontrolle.');
+    return datos.horas;
+  }
+
+  // Comprueba todas las facturas contra la Excel-Liste (deteccion automatica) y pinta el resumen.
+  async function resumenFacturas() {
+    const miTurno = ++turnoMulti;
+    if (facturas.length < 2 || !docs.B) { pintarResumen(); return; }
+    for (const f of facturas) {
+      try { f.res = await pedirHoras(f, { colA: null, colB: null, firma: null }); f.fallo = null; }
+      catch (e) { f.res = null; f.fallo = e.message; }
+      if (miTurno !== turnoMulti) return;
+    }
+    pintarResumen();
+  }
+
+  function periodosDe(h) {
+    return (h.lineas || []).filter((l) => l.desde && l.ha != null).map((l) => [l.desde, l.hasta || l.desde]);
+  }
+
+  function pintarResumen() {
+    const sec = $('#multi');
+    const listos = facturas.filter((f) => f.res || f.fallo);
+    if (facturas.length < 2 || !docs.B || !listos.length) { sec.classList.remove('show'); return; }
+    sec.classList.add('show');
+    const tabla = $('#multiTabla');
+    tabla.replaceChildren();
+    const cab = el('tr');
+    for (const [t, cls] of [['Rechnung', ''], ['Firma', ''], ['Zeitraum', ''], ['Rechnung', 'num'], ['Excel-Liste', 'num'], ['Differenz', 'num'], ['Ergebnis', '']]) {
+      const th = el('th', cls, t);
+      th.scope = 'col';
+      cab.appendChild(th);
+    }
+    tabla.appendChild(el('thead')).appendChild(cab);
+    const tb = tabla.appendChild(el('tbody'));
+    let ta = 0, tbb = 0, malas = 0, completas = 0;
+    facturas.forEach((f, i) => {
+      const tr = el('tr', i === idxA ? 'fila-on' : null);
+      const td = el('td');
+      const b = el('button', 'abrir', f.nombre);
+      b.type = 'button';
+      b.addEventListener('click', () => activar(i));
+      td.appendChild(b);
+      tr.appendChild(td);
+      const h = f.res;
+      if (!h) {
+        const t2 = el('td', 'vacio', f.fallo || '…');
+        t2.colSpan = 6;
+        tr.appendChild(t2);
+        tb.appendChild(tr);
+        return;
+      }
+      const okA = h.A.encontrado, okB = h.B.n > 0;
+      const lineasMal = (h.lineas || []).filter((l) => l.estado !== 'ok').length;
+      const bien = okA && okB && h.coincide && !(h.modo === 'matriz' && lineasMal);
+      if (okA && okB) { ta += h.A.total; tbb += h.B.total; completas++; }
+      if (!bien) malas++;
+      tr.append(
+        el('td', null, h.firma.nombre || '–'),
+        el('td', 'fecha', h.periodo ? fmtFecha(h.periodo.desde) + ' – ' + fmtFecha(h.periodo.hasta) : '–'),
+        el('td', 'num' + (okA ? '' : ' vacio'), okA ? fmtH(h.A.total) : '–'),
+        el('td', 'num' + (okB ? '' : ' vacio'), okB ? fmtH(h.B.total) : '–'),
+        el('td', 'num' + (okA && okB && !h.coincide ? ' delta' : ''), okA && okB ? (h.coincide ? fmtH(0) : fmtDif(h.dif)) : '–')
+      );
+      const que = !okA ? ['Keine Stunden in der Rechnung gefunden', 'solo']
+        : h.modo === 'matriz' && !h.firma.nombre ? ['Firma nicht erkannt', 'solo']
+        : !okB ? ['Keine Stunden in der Liste', 'solo']
+        : bien ? ['Stimmt', 'bien']
+        : h.coincide ? [lineasMal + (lineasMal === 1 ? ' Zeitraum weicht ab' : ' Zeiträume weichen ab'), 'solo']
+        : h.dif > 0 ? ['Mehr verrechnet als in der Liste', 'mas'] : ['Weniger verrechnet als in der Liste', 'menos'];
+      const tdQ = el('td');
+      tdQ.appendChild(el('span', 'tag ' + que[1], que[0]));
+      tr.appendChild(tdQ);
+      tb.appendChild(tr);
+    });
+    const pie = el('tr');
+    const thT = el('th', null, 'Total aller Rechnungen');
+    thT.scope = 'row';
+    thT.colSpan = 3;
+    const d = Math.round((ta - tbb) * 100) / 100;
+    pie.append(thT, el('td', 'num', fmtH(ta)), el('td', 'num', fmtH(tbb)), el('td', 'num' + (Math.abs(d) > 0.011 ? ' delta' : ''), fmtDif(d)), el('td'));
+    tabla.appendChild(el('tfoot')).appendChild(pie);
+    $('#multiT').textContent = 'Übersicht: ' + facturas.length + ' Rechnungen' + (malas ? ', ' + malas + ' mit Abweichung' : ', alle stimmen');
+
+    // Los mismos dias en dos facturas de la misma firma = facturados dos veces.
+    const src = $('#multiSrc');
+    src.replaceChildren(el('div', null, 'Auf eine Rechnung klicken, um unten die Einzelheiten zu sehen. Quelle der Excel-Stunden: ' + docs.B.nombre + '.'));
+    if (completas < facturas.length) src.appendChild(el('div', 'warn', 'Das Total enthält nur Rechnungen, bei denen Stunden auf beiden Seiten gefunden wurden.'));
+    for (let i = 0; i < facturas.length; i++) {
+      for (let j = i + 1; j < facturas.length; j++) {
+        const a = facturas[i].res, c = facturas[j].res;
+        if (!a || !c || !a.firma.nombre || a.firma.nombre !== c.firma.nombre) continue;
+        const vistos = new Set();
+        for (const [d1, h1] of periodosDe(a)) {
+          for (const [d2, h2] of periodosDe(c)) {
+            if (d1 > h2 || d2 > h1) continue;
+            const desde = d1 > d2 ? d1 : d2, hasta = h1 < h2 ? h1 : h2;
+            const k = desde + hasta;
+            if (vistos.has(k)) continue;
+            vistos.add(k);
+            src.appendChild(el('div', 'warn', 'Achtung, doppelt verrechnet: «' + facturas[i].nombre + '» und «' + facturas[j].nombre + '» enthalten beide ' + (desde === hasta ? 'den ' + fmtFecha(desde) : 'die Tage ' + fmtFecha(desde) + ' – ' + fmtFecha(hasta)) + ' für «' + a.firma.nombre + '».'));
+          }
+        }
+      }
+    }
+  }
+
   // Evita que el navegador abra el archivo si se suelta fuera de las cajas.
   for (const ev of ['dragover', 'drop']) window.addEventListener(ev, (e) => e.preventDefault());
 
@@ -293,7 +506,8 @@
     if (docs[destino]) destino = !docs.A ? 'A' : !docs.B ? 'B' : activo;
     const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
     const nombre = f.name && f.name !== 'image.png' ? f.name : `Screenshot ${new Date().toLocaleTimeString('de-CH')}.${ext}`;
-    cargar(destino, new File([f], nombre, { type: f.type }));
+    const pegado = new File([f], nombre, { type: f.type });
+    if (destino === 'A') cargarFacturas([pegado]); else cargar(destino, pegado);
   });
 
   function reiniciarOpciones(id) {
@@ -331,10 +545,17 @@
       if (caja.dataset.turno === miTurno) caja.classList.remove('busy');
     }
     if (docs.A && docs.B) comprobar();
-    if (id === 'B') prepararRapport();
+    if (id === 'B') { prepararRapport(); resumenFacturas(); }
   }
 
   function quitar(id) {
+    if (id === 'A' && facturas.length > 1) {
+      facturas.splice(idxA, 1);
+      activar(Math.min(idxA, facturas.length - 1));
+      resumenFacturas();
+      return;
+    }
+    if (id === 'A') facturas.length = 0;
     docs[id] = null;
     const { caja } = ui[id];
     caja.dataset.turno = '';
@@ -344,6 +565,8 @@
     turno++;
     $('#result').classList.remove('show');
     if (id === 'B') prepararRapport();
+    pintarLista();
+    pintarResumen();
     ui[id].drop.focus();
   }
 
@@ -436,6 +659,7 @@
   }
 
   function pintar(h) {
+    if (facturas[idxA] === docs.A && facturas.length > 1) { facturas[idxA].res = h; facturas[idxA].fallo = null; pintarResumen(); }
     $('#result').classList.add('show');
     const okA = h.A.encontrado;
     const okB = h.B.n > 0;
