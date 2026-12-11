@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stundenkontrolle</title>
+<link rel="icon" href="favicon.ico">
+<style>
+  :root {
+    --bg: #f8fafc; --panel: #ffffff; --text: #334155; --muted: #64748b; --line: #e2e8f0;
+    --accent: #ff6b35; --accent-text: #ffffff; --focus: #ff6b35; --sombra: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
+    --ok-bg: #e6f4ea; --ok: #1e6b3a;
+    --bad-bg: #fde8e6; --bad: #a3261c;
+    --warn-bg: #fff3d6; --warn: #7a5200;
+    --a-bg: #fff1eb; --a: #c2410c;
+    --b-bg: #f1f5f9; --b: #334155;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #020617; --panel: #0f172a; --text: #fafafa; --muted: #94a3b8; --line: #1e293b;
+      --accent: #ff6b35; --accent-text: #ffffff; --focus: #ff6b35; --sombra: none;
+      --ok-bg: #173022; --ok: #86d6a2;
+      --bad-bg: #3d1c19; --bad: #ff9c92;
+      --warn-bg: #3a2e10; --warn: #f3cf7a;
+      --a-bg: #3b1d10; --a: #ff9b73;
+      --b-bg: #1e293b; --b: #cbd5e1;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 Inter, "Segoe UI", system-ui, -apple-system, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 22px 28px 10px; max-width: 1100px; border-top: 4px solid var(--accent); }
+  .marca { display: inline-block; background: #0b0b0c; color: #fff; font-weight: 800; letter-spacing: .02em; font-size: 15px; padding: 5px 10px; border-radius: 6px; margin-bottom: 12px; }
+  .marca b { color: var(--accent); font-weight: 800; }
+  h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { padding: 12px 28px 48px; max-width: 1100px; }
+  .docs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .docs { grid-template-columns: 1fr; } main, header { padding-left: 14px; padding-right: 14px; } }
+  .doc { box-shadow: var(--sombra); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; min-width: 0; }
+  .doc h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .letter { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; font-weight: 700; font-size: 13px; }
+  .doc[data-id="A"] .letter { background: var(--a-bg); color: var(--a); }
+  .doc[data-id="B"] .letter { background: var(--b-bg); color: var(--b); }
+  .drop { display: block; width: 100%; border: 2px dashed var(--line); border-radius: 8px; padding: 26px 14px; text-align: center; color: var(--muted); background: transparent; font: inherit; cursor: pointer; }
+  .drop strong { color: var(--text); display: block; margin-bottom: 2px; }
+  .drop:hover, .drop.over, .doc.active .drop { border-color: var(--accent); }
+  .drop.over { background: var(--a-bg); }
+  button:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .file { display: none; }
+  .doc.loaded .drop, .doc.busy .drop { display: none; }
+  .doc.loaded .file { display: block; }
+  .busybox { display: none; padding: 26px 14px; text-align: center; color: var(--muted); }
+  .doc.busy .busybox { display: block; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  .fname { font-weight: 600; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--bg); border: 1px solid var(--line); color: var(--text); margin-right: 6px; }
+  .warn { margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+  .err { margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; background: var(--bad-bg); color: var(--bad); font-size: 13px; }
+  .row-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+  button.link { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button.link:hover { border-color: var(--accent); }
+  .preview { margin-top: 10px; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+  .preview table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+  .preview td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 3px 7px; white-space: nowrap; }
+  .preview td.n { color: var(--muted); background: var(--bg); position: sticky; left: 0; }
+
+  #result { display: none; margin-top: 20px; }
+  #result.show { display: block; }
+  .banner { border-radius: 16px; padding: 14px 18px; font-size: 18px; font-weight: 650; margin-bottom: 14px; }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad); }
+  .banner.warn { background: var(--warn-bg); color: var(--warn); }
+  .cards { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .cards { grid-template-columns: 1fr 1fr; } }
+  .card { box-shadow: var(--sombra); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; min-width: 0; }
+  .card .k { color: var(--muted); font-size: 13px; }
+  .card .v { font-size: 26px; font-weight: 650; margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .card .v.txt { font-size: 20px; }
+  .card.bad .v { color: var(--bad); }
+  .card.ok .v { color: var(--ok); }
+  .src { color: var(--muted); font-size: 13px; margin: 12px 0 0; }
+  .src div { margin-top: 2px; }
+  h3 { font-size: 15px; margin: 22px 0 8px; }
+  .tablewrap { box-shadow: var(--sombra); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: auto; }
+  table.res { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.res th { text-align: left; padding: 8px 12px; border-bottom: 2px solid var(--line); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  table.res td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.res tr:last-child td { border-bottom: 0; }
+  table.res .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.res .ref { color: var(--muted); font-size: 12px; }
+  .delta { font-weight: 650; color: var(--bad); }
+  table.res tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg) 55%, transparent); }
+  table.res td.vacio { color: var(--muted); }
+  table.res .fecha { font-weight: 600; font-variant-numeric: tabular-nums; }
+  table.res tfoot th, table.res tfoot td { padding: 10px 12px; border-top: 2px solid var(--line); border-bottom: 0; font-weight: 650; font-size: 14px; color: var(--text); text-align: left; }
+  table.res tfoot td.num { text-align: right; }
+  .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .tag.mas, .tag.menos { background: var(--bad-bg); color: var(--bad); }
+  .tag.solo { background: var(--warn-bg); color: var(--warn); }
+  .tag.bien { background: var(--ok-bg); color: var(--ok); }
+
+  details.opts { margin-top: 18px; }
+  details.opts summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+  .options { margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; display: flex; gap: 18px; flex-wrap: wrap; }
+  .options label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); max-width: 260px; }
+  #rapport { display: none; margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--line); }
+  #rapport.show { display: block; }
+  .rap-t { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+  .rap-p { margin: 4px 0 0; color: var(--muted); }
+  #rapport .options { align-items: flex-end; }
+  button.primario { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 10px; padding: 9px 16px; font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 6px 16px rgba(255,107,53,.18); }
+  button.primario:disabled { opacity: .45; cursor: default; box-shadow: none; }
+  .hoja { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--sombra); padding: 18px 20px; margin-top: 18px; }
+  .hoja-cab { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border-bottom: 2px solid var(--accent); padding-bottom: 10px; }
+  .hoja-cab .tit { font-size: 20px; font-weight: 800; }
+  .hoja-cab .sem { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .hoja dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 10px 0 12px; font-size: 14px; }
+  .hoja dt { color: var(--muted); }
+  .hoja dd { margin: 0; font-weight: 600; }
+  table.rap { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.rap th, table.rap td { border: 1px solid var(--line); padding: 5px 8px; }
+  table.rap th { font-size: 12.5px; color: var(--muted); text-align: center; white-space: nowrap; }
+  table.rap th small { display: block; font-weight: 400; }
+  table.rap td.num, table.rap th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.rap td.nr { color: var(--muted); text-align: right; width: 34px; }
+  table.rap td.sum, table.rap tfoot td { font-weight: 700; }
+  table.rap tfoot td { border-top: 2px solid var(--text); }
+  table.rap td.anon { color: var(--muted); }
+  .hoja-total { display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; margin-top: 12px; font-size: 15px; }
+  .hoja-total b { font-size: 24px; font-weight: 800; background: var(--a-bg); color: var(--a); padding: 2px 12px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+  .firmas { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr; gap: 18px; margin-top: 34px; font-size: 12.5px; color: var(--muted); }
+  .firmas div { border-top: 1px solid var(--text); padding-top: 4px; }
+  .hoja .ref { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  #rapInfo .tablewrap { margin-top: 14px; max-width: 520px; }
+  @media print {
+    @page { size: A4 portrait; margin: 14mm; }
+    :root { --bg: #fff; --panel: #fff; --text: #000; --muted: #444; --line: #999; --a-bg: #fff; --a: #000; --sombra: none; }
+    body { background: #fff; color: #000; }
+    header, .docs, #result, .rap-t, .rap-p, #rapport .options, #rapInfo, .hoja .ref { display: none !important; }
+    main { padding: 0; max-width: none; }
+    #rapport { border: 0; margin: 0; padding: 0; }
+    .hoja { border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; break-after: page; }
+    .hoja:last-child { break-after: auto; }
+    .hoja-total b { border: 2px solid #000; }
+  }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca" aria-label="METHABAU"><b>METHA</b>BAU</div>
+  <h1>Stundenkontrolle</h1>
+  <p>Stundenkontrolle: verrechnete Stunden des Subunternehmers gegen die Excel-Liste. Die Dateien bleiben auf diesem Computer.</p>
+</header>
+<main>
+  <section class="docs" aria-label="Dokumente">
+    <div class="doc" data-id="A"></div>
+    <div class="doc" data-id="B"></div>
+  </section>
+
+  <section id="result" aria-live="polite">
+    <div id="banner" class="banner"></div>
+    <div class="cards" id="cards"></div>
+    <div class="src" id="src"></div>
+    <div id="lineas"></div>
+    <details class="opts">
+      <summary>Falsch erkannt? Firma oder Stundenspalte selbst wählen</summary>
+      <div class="options">
+        <label>Firma (aus der Excel-Liste)
+          <select id="firma"><option value="">Automatisch</option></select>
+        </label>
+        <label>Stundenspalte in der Rechnung
+          <select id="colA"><option value="">Automatisch</option></select>
+        </label>
+        <label>Stundenspalte in der Excel-Liste
+          <select id="colB"><option value="">Automatisch</option></select>
+        </label>
+      </div>
+    </details>
+  </section>
+
+  <section id="rapport" aria-label="Regie-Rapport">
+    <h2 class="rap-t">Regie-Rapport aus der Stundenliste erstellen</h2>
+    <p class="rap-p">Die Stunden werden direkt aus der Excel-Liste gelesen und pro Woche zusammengezählt.</p>
+    <div class="options">
+      <label>Firma
+        <select id="rapFirma"></select>
+      </label>
+      <label>Monat
+        <select id="rapMes" disabled></select>
+      </label>
+      <button type="button" class="primario" id="rapDrucken" disabled>Drucken / als PDF speichern</button>
+    </div>
+    <div id="rapInfo"></div>
+    <div id="rapHojas"></div>
+  </section>
+</main>
+
+<template id="tplDoc">
+  <h2><span class="letter"></span><span class="title"></span></h2>
+  <button type="button" class="drop">
+    <strong>Datei hierher ziehen oder klicken</strong>
+    <span class="hint"></span>
+  </button>
+  <input type="file" class="sr" tabindex="-1" aria-hidden="true"
+         accept=".pdf,.xlsx,.xlsm,.xls,.csv,.tsv,.ods,.png,.jpg,.jpeg,.bmp,.webp,.gif,.tif,.tiff,image/*,application/pdf">
+  <div class="busybox" role="status"><span class="spinner"></span><span class="busytext">Daten werden gelesen …</span></div>
+  <div class="file">
+    <div class="fname"></div>
+    <div class="meta"></div>
+    <div class="warns"></div>
+    <div class="row-actions">
+      <button type="button" class="link toggle" aria-expanded="false">Gelesene Daten anzeigen</button>
+      <button type="button" class="link remove">Entfernen</button>
+    </div>
+    <div class="preview" hidden></div>
+  </div>
+  <div class="errbox"></div>
+</template>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+
+  const docs = { A: null, B: null };
+  const ui = {};
+  let activo = 'A';
+  let turno = 0;
+
+  const NOMBRES = { A: 'Rechnung / Rapport Subunternehmer', B: 'Excel-Liste' };
+  const PISTAS = { A: 'PDF oder Bild. Screenshot einfügen mit Ctrl+V.', B: 'Excel oder CSV.' };
+  const TIPOS = { pdf: 'PDF', hoja: 'Tabelle', imagen: 'Bild' };
+
+  // ---------- Dokumente ----------
+  for (const id of ['A', 'B']) {
+    const caja = $(`.doc[data-id="${id}"]`);
+    caja.appendChild($('#tplDoc').content.cloneNode(true));
+    $('.letter', caja).textContent = id;
+    $('.title', caja).textContent = NOMBRES[id];
+    $('.hint', caja).textContent = PISTAS[id];
+    const drop = $('.drop', caja);
+    const input = $('input[type=file]', caja);
+    ui[id] = { caja, drop, input };
+
+    drop.addEventListener('click', () => { setActivo(id); input.click(); });
+    input.addEventListener('change', () => { if (input.files[0]) cargar(id, input.files[0]); input.value = ''; });
+    caja.addEventListener('pointerdown', () => setActivo(id));
+    caja.addEventListener('focusin', () => setActivo(id));
+    for (const ev of ['dragenter', 'dragover']) {
+      caja.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
+    }
+    for (const ev of ['dragleave', 'drop']) {
+      caja.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); });
+    }
+    caja.addEventListener('drop', (e) => {
+      const f = e.dataTransfer?.files?.[0];
+      if (f) { setActivo(id); cargar(id, f); }
+    });
+    $('.remove', caja).addEventListener('click', () => quitar(id));
+    $('.toggle', caja).addEventListener('click', (e) => {
+      const prev = $('.preview', caja);
+      prev.hidden = !prev.hidden;
+      e.currentTarget.setAttribute('aria-expanded', String(!prev.hidden));
+      e.currentTarget.textContent = prev.hidden ? 'Gelesene Daten anzeigen' : 'Gelesene Daten ausblenden';
+    });
+  }
+  // Evita que el navegador abra el archivo si se suelta fuera de las cajas.
+  for (const ev of ['dragover', 'drop']) window.addEventListener(ev, (e) => e.preventDefault());
+
+  function setActivo(id) {
+    activo = id;
+    for (const k of ['A', 'B']) ui[k].caja.classList.toggle('active', k === id);
+  }
+  setActivo('A');
+
+  // Screenshot einfügen: geht ins aktive Feld, sonst ins erste leere.
+  window.addEventListener('paste', (e) => {
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file');
+    const f = item?.getAsFile();
+    if (!f) return;
+    e.preventDefault();
+    let destino = activo;
+    if (docs[destino]) destino = !docs.A ? 'A' : !docs.B ? 'B' : activo;
+    const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    const nombre = f.name && f.name !== 'image.png' ? f.name : `Screenshot ${new Date().toLocaleTimeString('de-CH')}.${ext}`;
+    cargar(destino, new File([f], nombre, { type: f.type }));
+  });
+
+  function reiniciarOpciones(id) {
+    $('#col' + id).value = '';
+    $('#firma').value = '';
+  }
+
+  async function cargar(id, archivo) {
+    const { caja } = ui[id];
+    docs[id] = null;
+    reiniciarOpciones(id);
+    turno++;
+    $('#result').classList.remove('show');
+    const miTurno = (caja.dataset.turno = String(Date.now() + Math.random()));
+    caja.classList.remove('loaded');
+    caja.classList.add('busy');
+    $('.errbox', caja).replaceChildren();
+    $('.busytext', caja).textContent = archivo.type.startsWith('image/')
+      ? 'Text wird erkannt (OCR) … das kann einen Moment dauern.'
+      : 'Daten werden gelesen … gescannte Seiten brauchen etwas länger.';
+    try {
+      const fd = new FormData();
+      fd.append('archivo', archivo, archivo.name);
+      const r = await fetch('/api/extraer', { method: 'POST', body: fd });
+      const datos = await r.json().catch(() => ({ error: 'Unerwartete Antwort vom Server.' }));
+      if (caja.dataset.turno !== miTurno) return;
+      if (!r.ok) throw new Error(datos.error || 'Fehler beim Lesen der Datei.');
+      docs[id] = datos;
+      pintarDoc(id);
+    } catch (e) {
+      if (caja.dataset.turno !== miTurno) return;
+      const msg = e instanceof TypeError ? 'Der Server antwortet nicht. Läuft die App noch?' : e.message;
+      $('.errbox', caja).replaceChildren(el('div', 'err', `${archivo.name}: ${msg}`));
+    } finally {
+      if (caja.dataset.turno === miTurno) caja.classList.remove('busy');
+    }
+    if (docs.A && docs.B) comprobar();
+    if (id === 'B') prepararRapport();
+  }
+
+  function quitar(id) {
+    docs[id] = null;
+    const { caja } = ui[id];
+    caja.dataset.turno = '';
+    caja.classList.remove('loaded', 'busy');
+    $('.errbox', caja).replaceChildren();
+    reiniciarOpciones(id);
+    turno++;
+    $('#result').classList.remove('show');
+    if (id === 'B') prepararRapport();
+    ui[id].drop.focus();
+  }
+
+  function pintarDoc(id) {
+    const d = docs[id];
+    const { caja } = ui[id];
+    caja.classList.add('loaded');
+    $('.fname', caja).textContent = d.nombre;
+    const meta = $('.meta', caja);
+    meta.replaceChildren(el('span', 'badge', TIPOS[d.tipo] || d.tipo));
+    if (d.ocr) meta.appendChild(el('span', 'badge', d.confianza != null ? `OCR · ${d.confianza} %` : 'OCR'));
+    meta.appendChild(document.createTextNode(`${d.filas.length} ${d.filas.length === 1 ? 'Zeile' : 'Zeilen'} gelesen`));
+    $('.warns', caja).replaceChildren(...(d.avisos || []).map((a) => el('div', 'warn', a)));
+    const prev = $('.preview', caja);
+    const tabla = el('table');
+    const max = 500;
+    d.filas.slice(0, max).forEach((fila, i) => {
+      const tr = el('tr');
+      tr.appendChild(el('td', 'n', d.origen?.[i] ?? String(i + 1)));
+      for (const c of fila) tr.appendChild(el('td', null, c));
+      tabla.appendChild(tr);
+    });
+    prev.replaceChildren(tabla);
+    if (d.filas.length > max) prev.appendChild(el('div', 'meta', `… und ${d.filas.length - max} weitere Zeilen`));
+    prev.hidden = true;
+    const t = $('.toggle', caja);
+    t.setAttribute('aria-expanded', 'false');
+    t.textContent = 'Gelesene Daten anzeigen';
+  }
+
+  // ---------- Stundenkontrolle ----------
+  for (const id of ['firma', 'colA', 'colB']) {
+    $('#' + id).addEventListener('change', () => { if (docs.A && docs.B) comprobar(); });
+  }
+
+  async function comprobar() {
+    if (!(docs.A && docs.B)) return;
+    const miTurno = ++turno;
+    const num = (v) => (v === '' ? null : Number(v));
+    try {
+      const r = await fetch('/api/comparar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filasA: docs.A.filas, xsA: docs.A.xs, tipoA: docs.A.tipo,
+          filasB: docs.B.matriz ? [] : docs.B.filas, xsB: docs.B.matriz ? [] : docs.B.xs, tipoB: docs.B.tipo,
+          matrizB: docs.B.matriz || null,
+          opciones: { colA: num($('#colA').value), colB: num($('#colB').value), firma: $('#firma').value || null },
+        }),
+      });
+      const datos = await r.json().catch(() => ({ error: 'Unerwartete Antwort vom Server.' }));
+      if (miTurno !== turno) return;
+      if (!r.ok) throw new Error(datos.error || 'Fehler bei der Kontrolle.');
+      pintar(datos.horas);
+    } catch (e) {
+      if (miTurno !== turno) return;
+      $('#result').classList.add('show');
+      const b = $('#banner');
+      b.className = 'banner bad';
+      b.textContent = e instanceof TypeError ? 'Der Server antwortet nicht. Läuft die App noch?' : e.message;
+      for (const id of ['cards', 'src', 'lineas']) $('#' + id).replaceChildren();
+    }
+  }
+
+  const fmtH = (v) => v.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' h';
+  const fmtFecha = (iso) => iso.split('-').reverse().join('.');
+  const fmtDif = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + fmtH(Math.abs(v));
+
+  function llenarSelect(sel, opciones, textoAuto) {
+    const valor = sel.value;
+    sel.replaceChildren(new Option(textoAuto, ''), ...opciones.map(([v, t]) => new Option(t, v)));
+    sel.value = [...sel.options].some((o) => o.value === valor) ? valor : '';
+  }
+
+  function descripcion(doc, i) {
+    const partes = doc.filas[i].filter((c) => c.trim() && !/^[-+−]?\d[\d'’ .,:]*\s*(h|std\.?)?$/i.test(c.trim()));
+    const s = partes.join(' · ');
+    return s.length > 120 ? s.slice(0, 117) + '…' : s || doc.filas[i].filter((c) => c.trim()).join(' · ');
+  }
+
+  function fuente(doc, h) {
+    if (!h.encontrado) return 'keine Stunden gefunden';
+    if (h.metodo === 'matriz') {
+      return 'Tagesspalten, ' + h.hojas.map((x) => `Blatt «${x.hoja}» Zeilen ${x.min}–${x.max}`).join(' und ') + ` (${h.n} Zellen mit Stunden)`;
+    }
+    const como = h.metodo === 'columna'
+      ? `Spalte «${h.cabecera.texto}» (${doc.origen?.[h.cabecera.fila] ?? ''})`
+      : 'Zahlen mit Einheit «h» / «Std.»';
+    return `Summe aus ${h.n} ${h.n === 1 ? 'Zeile' : 'Zeilen'}, ${como}`;
+  }
+
+  function pintar(h) {
+    $('#result').classList.add('show');
+    const okA = h.A.encontrado;
+    const okB = h.B.n > 0;
+    const firmaDudosa = h.firma.hayColumna && h.firma.lista.length > 1 && !h.firma.nombre && $('#firma').value !== '*';
+
+    const matriz = h.modo === 'matriz';
+    const malas = h.lineas.filter((l) => l.estado !== 'ok');
+
+    // Urteil
+    const b = $('#banner');
+    if (matriz && !h.firma.nombre) {
+      b.className = 'banner warn';
+      b.textContent = 'Firma nicht erkannt. Bitte unten die Firma wählen.';
+    } else if (matriz && okA && !okB) {
+      b.className = 'banner bad';
+      b.textContent = `✗ Für «${h.firma.nombre}» stehen in diesem Zeitraum keine Stunden in der Excel-Liste.`;
+    } else if (!okA || !okB) {
+      b.className = 'banner warn';
+      b.textContent = `Keine Stunden gefunden in: ${[!okA && 'Rechnung', !okB && 'Excel-Liste'].filter(Boolean).join(' und ')}. Bitte unten die Stundenspalte wählen.`;
+    } else if (firmaDudosa) {
+      b.className = 'banner warn';
+      b.textContent = 'Firma nicht erkannt. Bitte unten die Firma wählen; jetzt wird mit allen Firmen der Liste verglichen.';
+    } else if (h.coincide && !malas.length) {
+      b.className = 'banner ok';
+      b.textContent = '✓ Die Stunden stimmen überein.';
+    } else if (h.coincide) {
+      b.className = 'banner warn';
+      b.textContent = `Das Total stimmt überein, aber ${malas.length} ${malas.length === 1 ? 'Zeile weicht' : 'Zeilen weichen'} ab.`;
+    } else {
+      b.className = 'banner bad';
+      b.textContent = `✗ Die Stunden stimmen nicht überein: in der Rechnung ${fmtH(Math.abs(h.dif))} ${h.dif > 0 ? 'mehr' : 'weniger'} als in der Excel-Liste.`;
+    }
+
+    // Zahlen
+    const card = (k, v, cls, txt) => {
+      const c = el('div', 'card' + (cls ? ' ' + cls : ''));
+      c.append(el('div', 'k', k), el('div', 'v' + (txt ? ' txt' : ''), v));
+      return c;
+    };
+    const nombreFirma = h.firma.nombre || (h.firma.hayColumna ? 'Alle Firmen der Liste' : 'Nicht angegeben');
+    $('#cards').replaceChildren(
+      card('Firma', nombreFirma, '', true),
+      card('Rechnung', okA ? fmtH(h.A.total) : '–'),
+      card('Excel-Liste', okB ? fmtH(h.B.total) : '–'),
+      card('Differenz', okA && okB ? fmtDif(h.dif) : '–', okA && okB ? (h.coincide ? 'ok' : 'bad') : '')
+    );
+
+    // Quellen
+    const src = $('#src');
+    src.replaceChildren(
+      el('div', null, `Rechnung (${docs.A.nombre}): ${fuente(docs.A, h.A)}.`),
+      el('div', null, `Excel-Liste (${docs.B.nombre}): ${fuente(docs.B, h.B)}${h.firma.nombre ? `, nur Firma «${h.firma.nombre}»` : ''}.`)
+    );
+    if (h.fechaFactura || h.periodo) {
+      const partes = [];
+      if (h.fechaFactura) partes.push(`Rechnungsdatum ${fmtFecha(h.fechaFactura)} (${docs.A.origen?.[h.A.fechaDoc.fila] ?? ''})`);
+      if (h.periodo) partes.push(`verrechnete Stunden vom ${fmtFecha(h.periodo.desde)} bis ${fmtFecha(h.periodo.hasta)}`);
+      src.appendChild(el('div', null, 'Daten: ' + partes.join(' · ') + '.'));
+    }
+    for (const x of h.ilegibles || []) {
+      src.appendChild(el('div', 'warn', x.leido != null
+        ? `Tippfehler in der Excel-Liste: Blatt «${x.hoja}», Zelle ${x.celda} (${fmtFecha(x.fecha)}) enthält «${x.texto}». Als ${fmtH(x.leido)} mitgerechnet.`
+        : `Nicht lesbar in der Excel-Liste: Blatt «${x.hoja}», Zelle ${x.celda} (${fmtFecha(x.fecha)}) enthält «${x.texto}». Nicht mitgerechnet.`));
+    }
+    for (const s of h.solapes || []) {
+      src.appendChild(el('div', 'warn', `Achtung: Zwei Zeiträume der Rechnung überschneiden sich (${docs.A.origen?.[s.a] ?? ''} und ${docs.A.origen?.[s.b] ?? ''}). Diese Tage wären doppelt verrechnet.`));
+    }
+    if ((h.faltanHojas || []).length) {
+      src.appendChild(el('div', 'warn', `In der Excel-Liste fehlt das Blatt für: ${h.faltanHojas.join(', ')}.`));
+    }
+    if (h.periodo && !matriz) {
+      src.appendChild(el('div', null, h.fuera.n
+        ? `Aus der Excel-Liste zählt nur dieser Zeitraum. Ausserhalb liegen ${h.fuera.n} ${h.fuera.n === 1 ? 'Zeile' : 'Zeilen'} mit ${fmtH(h.fuera.total)}; sie sind nicht mitgerechnet.`
+        : 'Aus der Excel-Liste zählt nur dieser Zeitraum.'));
+    }
+    if (h.posteriores) {
+      src.appendChild(el('div', 'warn', `Achtung: ${h.posteriores} ${h.posteriores === 1 ? 'Zeile hat' : 'Zeilen haben'} ein Datum nach dem Rechnungsdatum.`));
+    }
+    if (h.firma.nombre) src.appendChild(el('div', null, h.firma.automatica ? 'Firma: Name aus der Excel-Liste, im Text der Rechnung gefunden.' : 'Firma: von Hand gewählt.'));
+    if (h.A.declarado != null && Math.abs(h.A.declarado - h.A.total) > 0.011) {
+      src.appendChild(el('div', 'warn', `Achtung: Die Rechnung weist selbst ein Total von ${fmtH(h.A.declarado)} aus, die Summe der Zeilen ergibt ${fmtH(h.A.total)}.`));
+    }
+    if (docs.A.ocr) src.appendChild(el('div', null, 'Die Rechnung wurde mit Texterkennung (OCR) gelesen: Zahlen bitte am Original prüfen.'));
+
+    // Abweichende Zeilen
+    const cont = $('#lineas');
+    cont.replaceChildren();
+    if (okA && okB && h.lineas.length) {
+      cont.appendChild(el('h3', null, matriz
+        ? `Kontrolle pro verrechnetem Zeitraum (${malas.length} von ${h.lineas.length} mit Abweichung)`
+        : `${h.porFecha ? 'Tage' : 'Zeilen'} mit Abweichung (${h.lineas.length})`));
+      const wrap = el('div', 'tablewrap');
+      const tabla = el('table', 'res');
+      const cab = el('tr');
+      for (const [t, cls] of [[matriz ? 'Zeitraum' : h.porFecha ? 'Datum' : 'Zeile', ''], ['Rechnung', 'num'], ['Excel-Liste', 'num'], ['Differenz', 'num'], ['Was ist los?', '']]) {
+        const th = el('th', cls, t);
+        th.scope = 'col';
+        cab.appendChild(th);
+      }
+      tabla.appendChild(el('thead')).appendChild(cab);
+      const tb = tabla.appendChild(el('tbody'));
+      for (const l of h.lineas.slice(0, 300)) {
+        const tr = el('tr');
+        const td = el('td');
+        const conFecha = l.fecha || l.desde;
+        const titulo = l.desde ? (l.hasta && l.hasta !== l.desde ? `${fmtFecha(l.desde)} – ${fmtFecha(l.hasta)}` : fmtFecha(l.desde))
+          : l.fecha ? fmtFecha(l.fecha) : l.as.length ? descripcion(docs.A, l.as[0]) : descripcion(docs.B, l.bs[0]);
+        td.appendChild(el('div', conFecha ? 'fecha' : null, titulo));
+        const origenes = (doc, idx) => idx.slice(0, 3).map((i) => doc.origen?.[i] ?? '').join(', ') + (idx.length > 3 ? ` und ${idx.length - 3} weitere` : '');
+        const refs = [l.as.length && `Rechnung: ${origenes(docs.A, l.as)}`, l.refB ? `Excel: ${l.refB}` : l.bs.length && `Excel: ${origenes(docs.B, l.bs)}`].filter(Boolean).join(' · ');
+        td.appendChild(el('div', 'ref', refs));
+        tr.append(
+          td,
+          el('td', 'num' + (l.ha == null ? ' vacio' : ''), l.ha != null ? fmtH(l.ha) : '–'),
+          el('td', 'num' + (l.hb == null ? ' vacio' : ''), l.hb != null ? fmtH(l.hb) : '–'),
+          el('td', 'num' + (l.estado === 'ok' ? '' : ' delta'), l.estado === 'ok' ? fmtH(0) : fmtDif(l.dif))
+        );
+        const que = l.estado === 'ok' ? ['Stimmt', 'bien']
+          : l.estado === 'sinFecha' ? ['Ohne Datum in der Rechnung', 'solo']
+          : l.estado === 'soloA' ? ['Nicht in der Excel-Liste', 'solo']
+          : l.estado === 'soloB' ? ['Nicht in der Rechnung', 'solo']
+          : l.dif > 0 ? ['Mehr verrechnet als in der Liste', 'mas'] : ['Weniger verrechnet als in der Liste', 'menos'];
+        const tdQ = el('td');
+        tdQ.appendChild(el('span', 'tag ' + que[1], que[0]));
+        tr.appendChild(tdQ);
+        tb.appendChild(tr);
+      }
+      // Fila de total: las mismas cifras que arriba, para leer la tabla de un vistazo.
+      const pie = el('tr');
+      const thT = el('th', null, 'Total aller Zeilen');
+      thT.scope = 'row';
+      pie.append(thT, el('td', 'num', fmtH(h.A.total)), el('td', 'num', fmtH(h.B.total)), el('td', 'num delta', fmtDif(h.dif)), el('td'));
+      tabla.appendChild(el('tfoot')).appendChild(pie);
+      wrap.appendChild(tabla);
+      cont.appendChild(wrap);
+      if (h.lineasOk && !matriz) cont.appendChild(el('div', 'src', `${h.lineasOk} ${h.porFecha ? (h.lineasOk === 1 ? 'weiterer Tag stimmt' : 'weitere Tage stimmen') : h.lineasOk === 1 ? 'weitere Zeile stimmt' : 'weitere Zeilen stimmen'} überein und ${h.lineasOk === 1 ? 'wird' : 'werden'} nicht aufgeführt.`));
+      if (h.lineas.length > 300) cont.appendChild(el('div', 'src', `… und ${h.lineas.length - 300} weitere Zeilen`));
+    }
+
+    // Auswahl für Korrekturen
+    const autoCol = (x) => (x.cabecera ? `Automatisch (${x.cabecera.texto})` : 'Automatisch');
+    llenarSelect($('#colA'), h.A.opciones.map((o) => [String(o.i), o.texto]), $('#colA').value ? 'Automatisch' : autoCol(h.A));
+    llenarSelect($('#colB'), h.B.opciones.map((o) => [String(o.i), o.texto]), $('#colB').value ? 'Automatisch' : autoCol(h.B));
+    const firmas = h.firma.lista.map((f) => [f.nombre, `${f.nombre} (${fmtH(f.total)})`]);
+    if (h.firma.lista.length > 1) firmas.push(['*', 'Alle Firmen zusammen']);
+    llenarSelect($('#firma'), firmas, !$('#firma').value && h.firma.automatica ? `Automatisch (${h.firma.nombre})` : 'Automatisch');
+  }
+
+  // ---- Regie-Rapport aus der Stundenliste ----
+  const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const fmtN = (v) => v.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let opcionesRap = [];
+  let turnoRap = 0;
+
+  async function pedirRapport(firma, mes) {
+    const r = await fetch('/api/rapport', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matriz: docs.B.matriz, firma, mes }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Fehler');
+    return j;
+  }
+
+  async function prepararRapport() {
+    const sec = $('#rapport');
+    $('#rapHojas').replaceChildren();
+    $('#rapInfo').replaceChildren();
+    $('#rapDrucken').disabled = true;
+    if (!docs.B || !docs.B.matriz) { sec.classList.remove('show'); return; }
+    sec.classList.add('show');
+    try {
+      opcionesRap = (await pedirRapport('', '')).opciones;
+    } catch (e) {
+      $('#rapInfo').replaceChildren(el('div', 'err', e.message));
+      return;
+    }
+    $('#rapFirma').replaceChildren(new Option('Firma wählen …', ''), ...opcionesRap.map((o) => new Option(o.firma, o.firma)));
+    llenarMeses();
+  }
+
+  function llenarMeses() {
+    const o = opcionesRap.find((x) => x.firma === $('#rapFirma').value);
+    const sm = $('#rapMes');
+    sm.replaceChildren(...(o ? o.meses.map((m) => new Option(MONATE[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4), m)) : []));
+    sm.disabled = !o;
+    if (o) sm.value = o.meses[o.meses.length - 1];
+  }
+
+  async function pintarRapport() {
+    const miTurno = ++turnoRap;
+    const cont = $('#rapHojas');
+    const info = $('#rapInfo');
+    cont.replaceChildren();
+    info.replaceChildren();
+    $('#rapDrucken').disabled = true;
+    const firma = $('#rapFirma').value;
+    if (!firma) return;
+    let R;
+    try {
+      R = (await pedirRapport(firma, $('#rapMes').value)).rapport;
+    } catch (e) {
+      info.replaceChildren(el('div', 'err', e.message));
+      return;
+    }
+    if (miTurno !== turnoRap) return;
+    if (!R || !R.semanas.length) {
+      info.replaceChildren(el('div', 'warn', 'Für diese Firma stehen in diesem Monat keine Stunden in der Liste.'));
+      return;
+    }
+    const monat = MONATE[Number(R.mes.slice(5)) - 1] + ' ' + R.mes.slice(0, 4);
+
+    // Monatsübersicht
+    const wrap = el('div', 'tablewrap');
+    const t = el('table', 'res');
+    const th = el('tr');
+    th.append(el('th', null, 'Woche'), el('th', 'num', 'Arbeiter'), el('th', 'num', 'Stunden'));
+    t.appendChild(el('thead')).appendChild(th);
+    const tb = t.appendChild(el('tbody'));
+    for (const s of R.semanas) {
+      const tr = el('tr');
+      tr.append(el('td', 'fecha', fmtFecha(s.desde) + ' – ' + fmtFecha(s.hasta)), el('td', 'num', String(s.filas.length)), el('td', 'num', fmtH(s.total)));
+      tb.appendChild(tr);
+    }
+    const tf = el('tr');
+    tf.append(el('th', null, 'Total ' + monat), el('td', 'num', ''), el('td', 'num', fmtH(R.total)));
+    t.appendChild(el('tfoot')).appendChild(tf);
+    wrap.appendChild(t);
+    info.appendChild(wrap);
+    for (const x of R.ilegibles) {
+      info.appendChild(el('div', 'warn', x.leido != null
+        ? `Tippfehler in der Excel-Liste: Blatt «${x.hoja}», Zelle ${x.celda} (${fmtFecha(x.fecha)}) enthält «${x.texto}». Als ${fmtH(x.leido)} mitgerechnet.`
+        : `Nicht lesbar in der Excel-Liste: Blatt «${x.hoja}», Zelle ${x.celda} (${fmtFecha(x.fecha)}) enthält «${x.texto}». Nicht mitgerechnet.`));
+    }
+
+    // Ein Rapport pro Woche
+    for (const s of R.semanas) {
+      const hoja = el('div', 'hoja');
+      const cab = el('div', 'hoja-cab');
+      cab.append(el('div', 'tit', 'Regie-Rapport'), el('div', 'sem', 'vom ' + fmtFecha(s.desde) + ' bis ' + fmtFecha(s.hasta)));
+      const dl = el('dl');
+      dl.append(el('dt', null, 'Unternehmer'), el('dd', null, R.firma), el('dt', null, 'Firma'), el('dd', null, 'METHABAU'), el('dt', null, 'Baustelle'), el('dd', null, R.obra || '–'));
+      const tab = el('table', 'rap');
+      const hr = el('tr');
+      hr.append(el('th', null, 'Nr.'), el('th', null, 'Name'));
+      for (const d of s.dias) {
+        const c = el('th', 'num', d.dia);
+        c.appendChild(el('small', null, fmtFecha(d.fecha).slice(0, 6)));
+        hr.appendChild(c);
+      }
+      hr.appendChild(el('th', 'num', 'Total'));
+      tab.appendChild(el('thead')).appendChild(hr);
+      const cuerpo = tab.appendChild(el('tbody'));
+      s.filas.forEach((f, n) => {
+        const tr = el('tr');
+        tr.append(el('td', 'nr', String(n + 1)), el('td', f.nombre ? null : 'anon', f.nombre || 'Arbeiter (Zeile ' + f.fila + ')'));
+        for (const v of f.horas) tr.appendChild(el('td', 'num', v == null ? '' : fmtN(v)));
+        tr.appendChild(el('td', 'num sum', fmtN(f.total)));
+        cuerpo.appendChild(tr);
+      });
+      const pie = el('tr');
+      const etiqueta = el('td', null, 'Total pro Tag');
+      etiqueta.colSpan = 2;
+      pie.appendChild(etiqueta);
+      for (const v of s.totalDias) pie.appendChild(el('td', 'num', v ? fmtN(v) : ''));
+      pie.appendChild(el('td', 'num', fmtN(s.total)));
+      tab.appendChild(el('tfoot')).appendChild(pie);
+      const total = el('div', 'hoja-total');
+      total.append(el('span', null, 'Total Woche'), el('b', null, fmtH(s.total)));
+      const firmas = el('div', 'firmas');
+      firmas.append(el('div', null, 'Datum'), el('div', null, 'Unterschrift Auftraggeber'), el('div', null, 'Unterschrift Auftragnehmer'));
+      hoja.append(cab, dl, tab, total, firmas, el('div', 'ref', 'Quelle: ' + docs.B.nombre + ', ' + s.origen));
+      cont.appendChild(hoja);
+    }
+    $('#rapDrucken').disabled = false;
+  }
+
+  $('#rapFirma').addEventListener('change', () => { llenarMeses(); pintarRapport(); });
+  $('#rapMes').addEventListener('change', pintarRapport);
+  $('#rapDrucken').addEventListener('click', () => window.print());
+})();
+</script>
+</body>
+</html>

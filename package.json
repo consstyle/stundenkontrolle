@@ -1,0 +1,19 @@
+{
+  "name": "stundenkontrolle",
+  "version": "1.0.0",
+  "description": "Compara documentos (PDF, Excel, capturas) y muestra las diferencias. Todo se procesa en local.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}
